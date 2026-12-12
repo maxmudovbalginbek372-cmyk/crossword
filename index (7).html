@@ -1,0 +1,695 @@
+!<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veb tizimlari krossvordi</title>
+<style>
+  /* ============ Ranglar va asosiy o'zgaruvchilar ============ */
+  :root {
+    --bg: #eef0f8;
+    --card: #ffffff;
+    --ink: #1c1d2e;
+    --muted: #6b6f8a;
+    --line: #dfe2f0;
+    --accent: #5b5bf0;
+    --accent-soft: #e6e6ff;
+    --accent-strong: #3f3fd1;
+    --ok: #12b27a;
+    --ok-soft: #d8f6ea;
+    --bad: #f0506e;
+    --bad-soft: #ffe0e6;
+    --cell: min(44px, calc((100vw - 78px) / 10)); /* katak o'lchami (10 ustun ekranga sig'adi) */
+    --radius: 18px;
+    --shadow: 0 1px 2px rgba(28, 29, 46, .06), 0 10px 30px rgba(63, 63, 209, .08);
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background:
+      radial-gradient(900px 400px at 10% -10%, #dcdcff 0%, transparent 60%),
+      radial-gradient(700px 400px at 100% 0%, #d6f3ff 0%, transparent 55%),
+      var(--bg);
+    color: var(--ink); min-height: 100vh; padding: 20px 16px 40px;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+
+  /* ============ Sarlavha va vaqt paneli ============ */
+  header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { font-size: clamp(1.35rem, 4.5vw, 2rem); margin: 0; letter-spacing: -.02em; }
+  h1 small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
+  .timebar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 8px 6px 18px; box-shadow: var(--shadow);
+  }
+  .timer { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; font-weight: 700; font-size: 1.25rem; margin-right: 4px; }
+  .timer span { color: var(--muted); font-family: inherit; font-weight: 500; font-size: .8rem; margin-right: 8px; }
+  .timebar button { padding: 8px 14px; border-radius: 999px; font-size: .85rem; }
+
+  /* ============ Asosiy joylashuv ============ */
+  main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .board-card { display: flex; flex-direction: column; gap: 14px; }
+  .board-wrap { position: relative; }
+
+  /* Boshlashdan oldin / pauzada to'rni yopuvchi qatlam */
+  .overlay {
+    position: absolute; inset: -6px; z-index: 5; display: none; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px; text-align: center; padding: 20px; border-radius: 14px;
+    background: rgba(238, 240, 248, .55); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+  }
+  .overlay.show { display: flex; }
+  .overlay p { margin: 0; font-weight: 600; color: var(--ink); max-width: 240px; line-height: 1.45; }
+  .overlay button { font-size: 1.05rem; padding: 14px 28px; border-radius: 14px; }
+
+  /* ============ Krossvord to'ri ============ */
+  .grid { display: grid; gap: 3px; width: max-content; margin: 0 auto; }
+  .cell {
+    position: relative; width: var(--cell); height: var(--cell); border-radius: 8px;
+    background: #fff; border: 1.5px solid #c9cde6;
+    transition: background .15s, border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .cell input {
+    width: 100%; height: 100%; border: 0; background: transparent; outline: none; text-align: center;
+    text-transform: uppercase; caret-color: transparent; cursor: pointer; border-radius: 8px; color: var(--ink);
+    font: 700 calc(var(--cell) * .5) "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    padding: calc(var(--cell) * .12) 0 0;
+  }
+  .cell .num { position: absolute; top: 2px; left: 4px; font-size: calc(var(--cell) * .26); font-weight: 700; line-height: 1; color: var(--muted); pointer-events: none; }
+  .cell.in-word { background: var(--accent-soft); border-color: #b9b9fb; }
+  .cell.active { background: #fff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(91, 91, 240, .35); transform: scale(1.06); z-index: 2; }
+  .cell.correct { background: var(--ok-soft); border-color: var(--ok); }
+  .cell.correct input { color: #0a7a53; }
+  .cell.wrong { background: var(--bad-soft); border-color: var(--bad); }
+  .cell.wrong input { color: #c0213f; }
+  .cell.revealed input { color: #0a7a53; cursor: default; }
+  .cell.pop input { animation: pop .22s ease; }
+  @keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+
+  /* ============ Tugmalar va holat ============ */
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+    position: sticky; bottom: 10px; z-index: 10; padding: 10px; border-radius: 16px;
+    background: rgba(255, 255, 255, .92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(63, 63, 209, .18);
+  }
+  .controls button { min-width: 140px; }
+  button {
+    font-weight: 600; font-size: .92rem; font-family: inherit; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 10px 16px; border-radius: 12px; transition: transform .1s, box-shadow .15s, background .15s, opacity .15s;
+  }
+  button:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(63, 63, 209, .15); transform: translateY(-1px); }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--accent-strong); }
+  button.danger { color: #c0213f; border-color: #f6c4cf; }
+  button:focus-visible { outline: 3px solid rgba(91, 91, 240, .45); outline-offset: 2px; }
+  .status { min-height: 1.4em; text-align: center; font-size: .92rem; font-weight: 600; color: var(--muted); }
+  .status.ok { color: #0a7a53; }
+  .status.bad { color: #c0213f; }
+
+  /* ============ Savollar ro'yxati ============ */
+  .clues { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .clues h2 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent-strong); margin: 0 0 10px; }
+  .clues ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .clues li { display: flex; gap: 10px; padding: 9px 11px; border-radius: 12px; cursor: pointer; border: 1px solid transparent; font-size: .88rem; line-height: 1.4; transition: background .15s, border-color .15s; }
+  .clues li:hover { background: #f4f4ff; }
+  .clues li .n { flex: none; min-width: 1.6em; height: 1.6em; border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; display: grid; place-items: center; font-size: .8rem; }
+  .clues li.active { background: var(--accent-soft); border-color: var(--accent); }
+  .clues li.active .n { background: var(--accent); color: #fff; }
+  .clues li.done .n { background: var(--ok); color: #fff; }
+  .hint { font-size: .8rem; color: var(--muted); margin-top: 14px; line-height: 1.5; }
+
+  /* ============ Tabrik oynasi ============ */
+  .modal { position: fixed; inset: 0; background: rgba(28, 29, 46, .55); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 50; backdrop-filter: blur(3px); }
+  .modal.show { display: flex; }
+  .modal .box { background: #fff; border-radius: 24px; padding: 32px 28px; max-width: 420px; width: 100%; text-align: center; position: relative; overflow: hidden; animation: rise .4s cubic-bezier(.2, 1.2, .4, 1); }
+  @keyframes rise { from { transform: translateY(30px) scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
+  .modal .trophy { font-size: 3.4rem; animation: bounce 1.2s infinite; }
+  @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  .modal h2 { margin: 8px 0; font-size: 1.6rem; }
+  .modal p { color: var(--muted); margin: 6px 0 18px; line-height: 1.5; }
+  .modal .stats { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
+  .modal .stat { background: var(--accent-soft); border-radius: 14px; padding: 10px 16px; }
+  .modal .stat b { display: block; font-size: 1.3rem; font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .modal .stat span { font-size: .75rem; color: var(--muted); }
+  .confetti { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: fall linear forwards; pointer-events: none; }
+  @keyframes fall { to { transform: translateY(520px) rotate(720deg); opacity: .8; } }
+
+  /* ============ Telefon uchun moslashuv ============ */
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } .board-card { padding: 14px 10px; } }
+  @media (max-width: 520px) {
+    body { padding: 14px 10px 32px; }
+    .clues { grid-template-columns: 1fr; }
+    .controls button { flex: 1 1 40%; padding: 10px 8px; font-size: .85rem; }
+    .timebar { border-radius: 18px; padding: 8px 10px; width: 100%; justify-content: space-between; }
+    .timebar button { padding: 7px 10px; font-size: .78rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Veb tizimlari krossvordi<small>Mavzu: JavaScript va DOM</small></h1>
+    <div class="timebar">
+      <div class="timer" aria-live="off"><span>Vaqt</span><b id="timer">00:00</b></div>
+      <button class="primary" id="btnStart">▶ Boshlash</button>
+      <button id="btnStop">⏸ To'xtatish</button>
+      <button class="danger" id="btnRestart" title="Krossvordni butunlay noldan boshlaydi (barcha harflar va vaqt o'chadi)">↻ Restart</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card board-card" aria-label="Krossvord to'ri">
+      <div class="board-wrap">
+        <div class="grid" id="grid" role="grid"></div>
+        <div class="overlay show" id="overlay">
+          <p id="overlayText">Krossvordni boshlash uchun tugmani bosing. Vaqt shundan boshlab hisoblanadi.</p>
+          <button class="primary" id="btnOverlayStart">▶ Boshlash</button>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="primary" id="btnCheck">Tekshirish</button>
+        <button id="btnReveal">Harf ochish (5)</button>
+      </div>
+      <div class="status" id="status" role="status"></div>
+    </section>
+
+    <section class="card" aria-label="Savollar">
+      <div class="clues">
+        <div><h2>Gorizontal →</h2><ol id="cluesAcross"></ol></div>
+        <div><h2>Vertikal ↓</h2><ol id="cluesDown"></ol></div>
+      </div>
+      <p class="hint">
+        Katakni bosing va harf yozing. Kesishgan katakni qayta bossangiz yo'nalish almashadi.
+        Strelkalar bilan harakatlaning, <b>Tab</b> keyingi so'zga o'tkazadi. "Harf ochish" bir krossvordda 5 marta ishlaydi.
+      </p>
+    </section>
+  </main>
+</div>
+
+<!-- Yakuniy tabrik oynasi -->
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="box" id="modalBox">
+    <div class="trophy">🏆</div>
+    <h2 id="modalTitle">Tabriklaymiz!</h2>
+    <p>Barcha so'zlarni to'g'ri topdingiz. Veb tizimlari atamalarini yaxshi bilar ekansiz!</p>
+    <div class="stats">
+      <div class="stat"><b id="resTime">00:00</b><span>Sarflangan vaqt</span></div>
+      <div class="stat"><b id="resScore">12/12</b><span>To'g'ri so'zlar</span></div>
+    </div>
+    <button class="primary" id="btnCloseModal">Yopish</button>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   1. MA'LUMOTLAR: so'zlar va savollar (yangi so'z qo'shish uchun shu massivni tahrirlang)
+   row/col — so'z boshlanadigan katak (0 dan), direction — "across" (gorizontal) yoki "down" (vertikal)
+   Kesishgan kataklardagi harflar bir xil bo'lishi uchun koordinatalar oldindan hisoblangan.
+   ===================================================================== */
+const words = [
+  { id: 1,  answer: "CLOSURE",   row: 0,  col: 8, direction: "down",
+    clue: "Funksiya o'zining tashqi leksik muhitidagi o'zgaruvchilarni tashqi funksiya ishlashni tugatganidan keyin ham eslab qolish mexanizmi." },
+  { id: 2,  answer: "PROMISE",   row: 6,  col: 0, direction: "down",
+    clue: "Asinxron amalning kelajakdagi muvaffaqiyati yoki muvaffaqiyatsizligini ifodalovchi obyekt." },
+  { id: 3,  answer: "EVENT",     row: 2,  col: 5, direction: "down",
+    clue: "Sahifada foydalanuvchi harakati yoki brauzer holati sabab yuzaga keladigan hodisa." },
+  { id: 4,  answer: "BUBBLING",  row: 13, col: 1, direction: "across",
+    clue: "Hodisaning eng ichki target elementidan boshlab yuqoriga, ota-ona elementlar sari tarqalish jarayoni." },
+  { id: 5,  answer: "HOISTING",  row: 8,  col: 6, direction: "down",
+    clue: "Deklaratsiyalarning kod bajarilishidan oldin o'z ko'rinish doirasining yuqorisiga ko'tarilishi." },
+  { id: 6,  answer: "CALLBACK",  row: 0,  col: 2, direction: "across",
+    clue: "Boshqa funksiyaga argument sifatida berilib, ma'lum shart bajarilganda chaqiriladigan funksiya." },
+  { id: 7,  answer: "STORAGE",   row: 5,  col: 3, direction: "down",
+    clue: "Brauzerda kalit-qiymat juftligi ko'rinishida ma'lumot saqlash uchun ishlatiladigan veb-API (masalan, sahifa yangilanganda ham o'chmaydigan tur)." },
+  { id: 8,  answer: "PROTOTYPE", row: 6,  col: 0, direction: "across",
+    clue: "Bir obyektning boshqa obyektdan xossa va metodlarni meros qilib olish zanjiridagi namuna obyekt." },
+  { id: 9,  answer: "SELECTOR",  row: 2,  col: 2, direction: "across",
+    clue: "Sahifa tugunlarini CSS qoidalariga o'xshash ifodalar orqali topish usuli." },
+  { id: 10, answer: "ASYNC",     row: 11, col: 5, direction: "across",
+    clue: "Va'da qaytaradigan va ichida kutish operatorini ishlatishga imkon beradigan funksiya kalit so'zi." },
+  { id: 11, answer: "FETCH",     row: 8,  col: 9, direction: "down",
+    clue: "Tarmoq orqali resurs so'rash va javobni va'da ko'rinishida qaytaradigan zamonaviy interfeys." },
+  { id: 12, answer: "MUTATION",  row: 9,  col: 0, direction: "across",
+    clue: "Asl ma'lumot yoki obyekt holatini joyida o'zgartirish (yangi nusxa yaratmasdan)." }
+];
+
+/* =====================================================================
+   2. HOLAT (state)
+   ===================================================================== */
+const STORAGE_KEY = "veb-krossvord-v1";
+const cells = new Map();          // "r,c" -> { r, c, el, input, num, words: {across: id, down: id} }
+const wordCells = new Map();      // so'z id -> [katak obyektlari]
+const numbers = new Map();        // so'z id -> ko'rinadigan raqam
+let order = [];                   // Tab uchun so'zlar tartibi (raqam bo'yicha)
+
+let activeKey = null;             // hozir faol katak
+let activeDir = "across";         // hozirgi yo'nalish
+let letters = {};                 // "r,c" -> harf
+let revealed = {};                // "r,c" -> true (ochib berilgan)
+let elapsed = 0;                  // soniyalarda
+let finished = false;
+let timerId = null;
+let running = false;
+let started = false;              // Boshlash bosilganmi (keyin faqat To'xtatish/Davom etish ishlaydi)              // o'yin hozir ketyaptimi (Boshlash bosilganmi)
+const MAX_REVEALS = 5;            // bitta krossvordda harf ochish limiti
+let revealsLeft = MAX_REVEALS;
+
+const $ = (id) => document.getElementById(id);
+const key = (r, c) => r + "," + c;
+const wordById = (id) => words.find((w) => w.id === id);
+
+/* =====================================================================
+   3. KRSSVORD TO'RINI QURISH
+   ===================================================================== */
+
+// So'zlar ma'lumotini tekshirish (kesishgan harflar mosligi, savolda javob yo'qligi)
+function validateWords() {
+  const test = {};
+  words.forEach((w) => {
+    if (!/^[A-Z]+$/.test(w.answer)) console.warn("Noto'g'ri javob formati:", w.answer);
+    if (w.clue.toUpperCase().includes(w.answer)) console.warn("Savolda javob bor:", w.answer);
+    for (let i = 0; i < w.answer.length; i++) {
+      const r = w.row + (w.direction === "down" ? i : 0);
+      const c = w.col + (w.direction === "across" ? i : 0);
+      const k = key(r, c);
+      if (test[k] && test[k] !== w.answer[i]) console.warn("Kesishuv xatosi:", w.answer, k);
+      test[k] = w.answer[i];
+    }
+  });
+}
+
+function buildGrid() {
+  validateWords();
+  const gridEl = $("grid");
+  gridEl.innerHTML = "";
+  cells.clear(); wordCells.clear();
+
+  // To'r o'lchamini so'zlardan hisoblash
+  let rows = 0, cols = 0;
+  words.forEach((w) => {
+    const len = w.answer.length;
+    rows = Math.max(rows, w.row + (w.direction === "down" ? len : 1));
+    cols = Math.max(cols, w.col + (w.direction === "across" ? len : 1));
+  });
+  gridEl.style.gridTemplateColumns = `repeat(${cols}, var(--cell))`;
+  gridEl.style.gridTemplateRows = `repeat(${rows}, var(--cell))`;
+
+  // Har bir so'zning kataklarini ro'yxatga olish (kesishgan katak bitta bo'ladi)
+  words.forEach((w) => {
+    const list = [];
+    for (let i = 0; i < w.answer.length; i++) {
+      const r = w.row + (w.direction === "down" ? i : 0);
+      const c = w.col + (w.direction === "across" ? i : 0);
+      const k = key(r, c);
+      if (!cells.has(k)) cells.set(k, { r, c, words: {}, correct: w.answer[i] });
+      cells.get(k).words[w.direction] = w.id;
+      list.push(cells.get(k));
+    }
+    wordCells.set(w.id, list);
+  });
+
+  // Raqamlash: reading order (yuqoridan pastga, chapdan o'ngga), bir katakda boshlansa umumiy raqam
+  const starts = [...new Set(words.map((w) => key(w.row, w.col)))]
+    .map((k) => k.split(",").map(Number))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const startNum = {};
+  starts.forEach(([r, c], i) => (startNum[key(r, c)] = i + 1));
+  words.forEach((w) => numbers.set(w.id, startNum[key(w.row, w.col)]));
+  order = [...words].sort((a, b) => numbers.get(a.id) - numbers.get(b.id) || (a.direction === "across" ? -1 : 1)).map((w) => w.id);
+
+  // Kataklarni DOMga chizish (faqat so'z o'tadigan kataklar)
+  cells.forEach((cell, k) => {
+    const el = document.createElement("div");
+    el.className = "cell";
+    el.style.gridRow = cell.r + 1;
+    el.style.gridColumn = cell.c + 1;
+    if (startNum[k]) {
+      const n = document.createElement("span");
+      n.className = "num"; n.textContent = startNum[k];
+      el.appendChild(n);
+    }
+    const input = document.createElement("input");
+    input.type = "text"; input.autocomplete = "off"; input.autocapitalize = "characters";
+    input.spellcheck = false; input.setAttribute("autocorrect", "off");
+    input.setAttribute("aria-label", `Qator ${cell.r + 1}, ustun ${cell.c + 1}`);
+    el.appendChild(input);
+    gridEl.appendChild(el);
+    cell.el = el; cell.input = input; cell.key = k;
+    bindCell(cell);
+  });
+}
+
+function buildClues() {
+  const lists = { across: $("cluesAcross"), down: $("cluesDown") };
+  lists.across.innerHTML = ""; lists.down.innerHTML = "";
+  [...words].sort((a, b) => numbers.get(a.id) - numbers.get(b.id)).forEach((w) => {
+    const li = document.createElement("li");
+    li.dataset.id = w.id;
+    li.innerHTML = `<span class="n">${numbers.get(w.id)}</span><span class="t"></span>`;
+    li.querySelector(".t").textContent = w.clue;
+    // Savolni bosish: so'z ajratiladi va birinchi katakka fokus tushadi
+    li.addEventListener("click", () => {
+      if (!running) return;
+      activeDir = w.direction;
+      const first = wordCells.get(w.id)[0];
+      focusCell(first);
+    });
+    lists[w.direction].appendChild(li);
+  });
+}
+
+/* =====================================================================
+   4. KATAK HODISALARI (events)
+   ===================================================================== */
+function bindCell(cell) {
+  const input = cell.input;
+  let wasActive = false;
+
+  input.addEventListener("mousedown", () => { wasActive = activeKey === cell.key; });
+
+  // Katak bosilganda: agar u ikki so'zga tegishli bo'lsa va qayta bosilsa — yo'nalish almashadi
+  input.addEventListener("click", () => {
+    if (wasActive && cell.words.across && cell.words.down) {
+      activeDir = activeDir === "across" ? "down" : "across";
+    }
+    activate(cell);
+  });
+
+  // Fokus (Tab, strelka yoki dasturiy o'tish): faol katakni belgilash
+  input.addEventListener("focus", () => {
+    if (activeKey !== cell.key) activate(cell);
+    input.select();
+  });
+
+  // Harf kiritish (kompyuter va telefon klaviaturasi uchun bir xil)
+  input.addEventListener("input", () => {
+    if (!running) { input.value = letters[cell.key] || ""; return; }
+    if (revealed[cell.key]) { input.value = letters[cell.key] || ""; moveInWord(cell, +1); return; } // ochilgan katak o'zgarmaydi, kursor o'tadi
+    const ch = (input.value.slice(-1) || "").toUpperCase();
+    if (!/^[A-Z]$/.test(ch)) { input.value = letters[cell.key] || ""; return; }
+    setLetter(cell, ch);
+    cell.el.classList.remove("pop"); void cell.el.offsetWidth; cell.el.classList.add("pop");
+    clearMark(cell);
+    save();
+    if (!checkComplete(false)) moveInWord(cell, +1);
+  });
+
+  // Maxsus tugmalar
+  input.addEventListener("keydown", (e) => {
+    const k = e.key;
+    if (k === "Backspace") {
+      e.preventDefault();
+      if (letters[cell.key] && !revealed[cell.key]) {
+        setLetter(cell, ""); clearMark(cell);
+      } else {
+        const prev = neighbourInWord(cell, -1);
+        if (prev) {
+          focusCell(prev);
+          if (!revealed[prev.key]) { setLetter(prev, ""); clearMark(prev); }
+        }
+      }
+      save();
+    } else if (k === "ArrowRight" || k === "ArrowLeft" || k === "ArrowUp" || k === "ArrowDown") {
+      e.preventDefault();
+      const d = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[k];
+      const next = cells.get(key(cell.r + d[0], cell.c + d[1]));
+      if (next) {
+        const dir = d[0] === 0 ? "across" : "down";
+        if (next.words[dir]) activeDir = dir;
+        focusCell(next);
+      }
+    } else if (k === "Tab") {
+      e.preventDefault();
+      const cur = currentWordId(cell);
+      const i = order.indexOf(cur);
+      const nextId = order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length];
+      activeDir = wordById(nextId).direction;
+      focusCell(wordCells.get(nextId)[0]);
+    } else if (k === "Enter") {
+      e.preventDefault();
+    }
+  });
+}
+
+// Joriy yo'nalishdagi so'z id si (katak shu yo'nalishda so'zga ega bo'lmasa, boshqasi)
+function currentWordId(cell) {
+  return cell.words[activeDir] || cell.words.across || cell.words.down;
+}
+function setLetter(cell, ch) {
+  if (ch) letters[cell.key] = ch; else delete letters[cell.key];
+  cell.input.value = ch;
+}
+function clearMark(cell) { cell.el.classList.remove("correct", "wrong"); }
+
+// So'z ichida oldinga/orqaga qo'shni katak
+function neighbourInWord(cell, step) {
+  const list = wordCells.get(currentWordId(cell));
+  const i = list.indexOf(cell) + step;
+  return list[i] || null;
+}
+// Harf yozilgandan keyin joriy yo'nalish bo'yicha keyingi katakka o'tish
+function moveInWord(cell, step) {
+  const nxt = neighbourInWord(cell, step);
+  if (nxt) focusCell(nxt);
+}
+
+function focusCell(cell) {
+  cell.input.focus();
+  activate(cell);
+}
+
+// Faol katak, so'z va savolni ajratib ko'rsatish
+function activate(cell) {
+  if (!cell.words[activeDir]) activeDir = cell.words.across ? "across" : "down";
+  activeKey = cell.key;
+  const wid = cell.words[activeDir];
+  cells.forEach((c) => c.el.classList.remove("active", "in-word"));
+  wordCells.get(wid).forEach((c) => c.el.classList.add("in-word"));
+  cell.el.classList.add("active");
+  document.querySelectorAll(".clues li").forEach((li) => li.classList.toggle("active", +li.dataset.id === wid));
+  const li = document.querySelector(`.clues li[data-id="${wid}"]`);
+  if (li && li.scrollIntoView && window.innerWidth > 860) li.scrollIntoView({ block: "nearest" });
+}
+
+/* =====================================================================
+   5. TEKSHIRISH, HARF OCHISH, YAKUNLASH
+   ===================================================================== */
+function checkAnswers() {
+  if (!running) return;
+  let wrong = 0, filled = 0;
+  cells.forEach((cell) => {
+    const v = letters[cell.key];
+    clearMark(cell);
+    if (!v) return;
+    filled++;
+    if (v === cell.correct) cell.el.classList.add("correct");
+    else { cell.el.classList.add("wrong"); wrong++; }
+  });
+  const st = $("status");
+  if (checkComplete(true)) return;
+  if (wrong) { st.textContent = `${wrong} ta katakda xato bor (qizil rang). To'g'rilab ko'ring.`; st.className = "status bad"; }
+  else if (filled === 0) { st.textContent = "Avval harflarni kiriting."; st.className = "status"; }
+  else { st.textContent = "Hozircha hammasi to'g'ri! Davom eting."; st.className = "status ok"; }
+  updateDone();
+}
+
+// Barcha so'zlar to'g'rimi?
+function allCorrect() {
+  return words.every((w) => wordCells.get(w.id).every((c) => letters[c.key] === c.correct));
+}
+function checkComplete(markCells) {
+  updateDone();
+  if (!allCorrect() || finished) return finished;
+  finished = true;
+  running = false;
+  stopTimer();
+  cells.forEach((c) => { clearMark(c); c.el.classList.add("correct"); });
+  const st = $("status");
+  st.textContent = "Barakalla! Krossvord to'liq yechildi."; st.className = "status ok";
+  save();
+  updateUI();
+  showModal();
+  return true;
+}
+// To'liq yechilgan so'zlarning savollarini yashil qilish
+function updateDone() {
+  document.querySelectorAll(".clues li").forEach((li) => {
+    const w = wordById(+li.dataset.id);
+    li.classList.toggle("done", wordCells.get(w.id).every((c) => letters[c.key] === c.correct));
+  });
+}
+
+// "Harf ochish": tanlangan katak yoki joriy so'zdagi birinchi to'g'ri bo'lmagan katak
+function revealLetter() {
+  if (finished || !running) return;
+  if (revealsLeft <= 0) {
+    $("status").textContent = `Harf ochish limiti tugadi (${MAX_REVEALS}/${MAX_REVEALS}).`; $("status").className = "status bad";
+    return;
+  }
+  const cell = activeKey ? cells.get(activeKey) : null;
+  let target = null;
+  if (cell && letters[cell.key] !== cell.correct) target = cell;
+  else if (cell) target = wordCells.get(currentWordId(cell)).find((c) => letters[c.key] !== c.correct);
+  if (!target) {
+    $("status").textContent = "Tanlangan so'zda ochiladigan harf qolmadi. Boshqa so'zni tanlang.";
+    $("status").className = "status";
+    return;
+  }
+  setLetter(target, target.correct);
+  revealed[target.key] = true;
+  revealsLeft--;
+  updateUI();
+  target.el.classList.add("revealed", "correct", "pop");
+  $("status").textContent = `Bitta harf ochildi. Qolgan urinish: ${revealsLeft}.`; $("status").className = "status ok";
+  save();
+  if (!checkComplete(false)) focusCell(target);
+}
+
+let restartTimer = null;
+function resetRestartBtn() { clearTimeout(restartTimer); restartTimer = null; $("btnRestart").textContent = "↻ Restart"; }
+function restart() {
+  // Ikki bosqichli tasdiq (brauzer confirm() oynasi bloklanishi mumkin, shuning uchun o'zimizniki)
+  const btn = $("btnRestart");
+  if (!restartTimer) {
+    btn.textContent = "✓ Tasdiqlash";
+    restartTimer = setTimeout(resetRestartBtn, 3500);
+    $("status").textContent = "Hammasi o'chadi. Tasdiqlash uchun tugmani yana bosing."; $("status").className = "status bad";
+    return;
+  }
+  resetRestartBtn();
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  stopTimer(); running = false; started = false;
+  letters = {}; revealed = {}; elapsed = 0; finished = false; activeKey = null; revealsLeft = MAX_REVEALS;
+  cells.forEach((c) => { c.input.value = ""; c.el.className = "cell"; });
+  $("status").textContent = ""; $("status").className = "status";
+  $("modal").classList.remove("show");
+  updateDone(); renderTimer(); updateUI();
+  document.querySelectorAll(".clues li").forEach((li) => li.classList.remove("active"));
+}
+
+/* =====================================================================
+   6. TAYMER
+   ===================================================================== */
+function fmt(s) {
+  const m = Math.floor(s / 60), ss = s % 60;
+  return String(m).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
+}
+function renderTimer() { $("timer").textContent = fmt(elapsed); }
+function startTimer() {
+  stopTimer();
+  if (finished) return;
+  timerId = setInterval(() => { elapsed++; renderTimer(); if (elapsed % 3 === 0) save(); }, 1000);
+}
+function stopTimer() { if (timerId) clearInterval(timerId); timerId = null; }
+
+function startGame() {
+  if (finished || running) return;
+  started = true;
+  running = true;
+  startTimer();
+  updateUI();
+  $("status").textContent = ""; $("status").className = "status";
+  const first = activeKey ? cells.get(activeKey) : wordCells.get(order[0])[0];
+  focusCell(first);
+}
+function stopGame() {
+  if (!running) return;
+  running = false;
+  stopTimer(); save();
+  updateUI();
+  $("status").textContent = "Pauza. Davom etish tugmasini bosing."; $("status").className = "status";
+}
+// Tugmalar, qatlam va kataklarning holatini yangilash
+function updateUI() {
+  $("btnStart").textContent = "▶ Boshlash";
+  $("btnOverlayStart").textContent = started ? "▶ Davom etish" : "▶ Boshlash";
+  $("btnStart").disabled = started || finished;
+  // To'xtatish va Davom etish — bitta tugma
+  $("btnStop").textContent = (running || !started) ? "⏸ To'xtatish" : "▶ Davom etish";
+  $("btnStop").disabled = !started || finished;
+  $("btnCheck").disabled = !running;
+  $("btnReveal").textContent = `Harf ochish (${revealsLeft})`;
+  $("btnReveal").disabled = !running || revealsLeft <= 0;
+  $("overlayText").textContent = started
+    ? "Pauza. Davom ettirish uchun tugmani bosing."
+    : "Krossvordni boshlash uchun tugmani bosing. Vaqt shundan boshlab hisoblanadi.";
+  $("overlay").classList.toggle("show", !running && !finished);
+  cells.forEach((c) => { c.input.disabled = !running; });
+}
+
+/* =====================================================================
+   7. localStorage: saqlash va tiklash
+   ===================================================================== */
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ letters, revealed, elapsed, finished, revealsLeft, started })); } catch (e) {}
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (!d) return;
+    letters = d.letters || {}; revealed = d.revealed || {};
+    elapsed = d.elapsed || 0; finished = !!d.finished;
+    started = !!d.started || elapsed > 0 || Object.keys(letters).length > 0;
+    revealsLeft = typeof d.revealsLeft === "number" ? d.revealsLeft : MAX_REVEALS;
+    cells.forEach((c) => {
+      if (letters[c.key]) c.input.value = letters[c.key];
+      if (revealed[c.key]) c.el.classList.add("revealed", "correct");
+    });
+    if (finished) {
+      cells.forEach((c) => c.el.classList.add("correct"));
+      $("status").textContent = "Barakalla! Krossvord to'liq yechilgan."; $("status").className = "status ok";
+    }
+  } catch (e) {}
+}
+
+/* =====================================================================
+   8. TABRIK OYNASI
+   ===================================================================== */
+function showModal() {
+  $("resTime").textContent = fmt(elapsed);
+  $("resScore").textContent = `${words.length}/${words.length}`;
+  const box = $("modalBox");
+  box.querySelectorAll(".confetti").forEach((n) => n.remove());
+  const colors = ["#5b5bf0", "#12b27a", "#f0506e", "#ffb020", "#27b5ff"];
+  for (let i = 0; i < 40; i++) {
+    const p = document.createElement("i");
+    p.className = "confetti";
+    p.style.left = Math.random() * 100 + "%";
+    p.style.background = colors[i % colors.length];
+    p.style.animationDuration = 1.6 + Math.random() * 1.6 + "s";
+    p.style.animationDelay = Math.random() * .6 + "s";
+    box.appendChild(p);
+  }
+  $("modal").classList.add("show");
+  $("btnCloseModal").focus();
+}
+
+/* =====================================================================
+   9. ISHGA TUSHIRISH
+   ===================================================================== */
+buildGrid();
+buildClues();
+load();
+updateDone();
+renderTimer();
+updateUI();
+window.addEventListener("beforeunload", save);
+
+$("btnStart").addEventListener("click", startGame);
+$("btnOverlayStart").addEventListener("click", startGame);
+$("btnStop").addEventListener("click", () => (running ? stopGame() : startGame()));
+$("btnCheck").addEventListener("click", checkAnswers);
+$("btnReveal").addEventListener("click", revealLetter);
+$("btnRestart").addEventListener("click", restart);
+$("btnCloseModal").addEventListener("click", () => $("modal").classList.remove("show"));
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") $("modal").classList.remove("show"); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("modal").classList.remove("show"); });
+</script>
+</body>
+</html>
